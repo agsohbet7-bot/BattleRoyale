@@ -3,6 +3,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/HUD.h"
 #include "KHSim.h"
+#include "KHSocial.h"
+#include "KHMotion.h"
+#include "KHLobby.h"
 #include "BRMobileController.generated.h"
 
 class ABRField;
@@ -41,6 +44,30 @@ class BATTLEROYALE_API ABRMobileController : public APlayerController
     UPROPERTY(Transient)
     TObjectPtr<ACameraActor> ViewCam;
     TUniquePtr<kh::Game> Local;
+    int32 Number = 0, PeopleTab = 0, PeoplePage = 0, EditMode = 0, ChatPeer = 0, Presence = 0, RemovePeer = 0;
+    double LastSocial = -1;
+    FString Nick, Filter, Typed, ChatName;
+    TArray<FKHDirectoryRow> People;
+    TArray<FKHChatLine> Chats;
+    TArray<int32> VisibleNumbers;
+    TSet<int32> Unread;
+    bool LowerCase = false;
+    UFUNCTION(Server, Reliable)
+    void ServerGreet();
+    UFUNCTION(Client, Reliable)
+    void ClientHost(FGuid Host);
+    UFUNCTION(Server, Reliable)
+    void ServerProfile(FGuid LocalKey, const FString &Alias, int32 Outfit);
+    UFUNCTION(Client, Reliable)
+    void ClientPeople(int32 SelfId, const FString &Alias, int32 Squad, int32 Mode,
+                      const TArray<FKHDirectoryRow> &Rows);
+    UFUNCTION(Server, Reliable)
+    void ServerSocial(uint8 Action, int32 Peer, int32 Value, const FString &Body);
+    UFUNCTION(Client, Reliable)
+    void ClientNote(const FString &Message);
+    UFUNCTION(Client, Reliable)
+    void ClientChat(int32 Peer, const FString &Alias, bool Incoming, const FString &Body);
+    void SocialTap(int32 Key);
     int32 LobbyGroup = 0, LobbySuit = 0, Visitors = 0;
     UFUNCTION(Server, Reliable)
     void ServerLobby(int32 Squad, int32 Suit);
@@ -50,6 +77,10 @@ class BATTLEROYALE_API ABRMobileController : public APlayerController
     bool LastFire = false, Ads = false, UseGyro = false, SoundOn = true, FirstPerson = false, PendingJoin = false;
     double YawRad = 0, PitchRad = 0, Cooldown = 0;
     float Sensitivity = 1, GyroScale = 1;
+    kh::Motion MotionFilter;
+    float OpticScale[3][5] = {{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    bool SwapAxis = false, InvertAim = false, DragLayout = false;
+    float RadarX = .82f, RadarY = .047f, RosterX = .05f, RosterY = .046f;
     kh::Mode Previous = kh::Mode::Out;
     TArray<FKHZone> Zones;
     FKHFinger Fingers[11];

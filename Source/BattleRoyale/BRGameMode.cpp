@@ -20,12 +20,22 @@ void ABRGameMode::Join(ABRMobileController *Client, int32 MapIndex, int32 Suit, 
 {
     if (Client->Slot >= 0)
         return;
+    if (!Club.people.count(Client->Number) || !Club.people.at(Client->Number).online)
+    {
+        Client->ClientReady(-1, 0, 1);
+        Client->ClientNote(TEXT("Profil bekleniyor"));
+        return;
+    }
+    Squad = Club.people.at(Client->Number).squad;
+    Suit = Club.people.at(Client->Number).style;
     if (Match->phase == kh::Phase::Final || Match->phase == kh::Phase::Lobby || Match->humans == 0)
     {
         for (TActorIterator<ABRMobileController> it(GetWorld()); it; ++it)
         {
             if (it->Slot >= 0)
             {
+                if (Club.people.count(it->Number))
+                    Club.people.at(it->Number).playing = false;
                 it->Slot = -1;
                 it->ClientReady(-1, 0, 0);
             }
@@ -41,7 +51,15 @@ void ABRGameMode::Join(ABRMobileController *Client, int32 MapIndex, int32 Suit, 
             ++members;
     const int32 index = members >= 4 ? -1 : Match->connect(Suit, team);
     Client->Slot = index;
+    if (index >= 0)
+    {
+        auto &record = Club.people.at(Client->Number);
+        record.playing = true;
+        record.cancel();
+        Club.revoke(Client->Number);
+    }
     Client->ClientReady(index, Match->map.id, members >= 4 ? 2 : index < 0 ? 1 : 0);
+    SyncDirectory();
 }
 void ABRGameMode::UpdateLineups(ABRMobileController *omit)
 {
@@ -66,13 +84,22 @@ void ABRGameMode::Logout(AController *Exiting)
     if (auto *pc = Cast<ABRMobileController>(Exiting))
     {
         Match->disconnect(pc->Slot);
-        UpdateLineups(pc);
+        Club.logout(pc->Number);
+        pc->Number = 0;
+        pc->LobbyGroup = 0;
+        SyncDirectory();
     }
     Super::Logout(Exiting);
 }
 void ABRGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (GetWorld()->GetTimeSeconds() >= NextExpiry)
+    {
+        NextExpiry = GetWorld()->GetTimeSeconds() + 1.;
+        if (Club.expire(GetWorld()->GetTimeSeconds()))
+            SyncDirectory();
+    }
     if (Match->phase == kh::Phase::Lobby || !Match->humans)
         return;
     Carry += FMath::Min(.25f, DeltaSeconds);

@@ -43,3 +43,60 @@ workflows:
           test -f Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll
           bash Engine/Build/BatchFiles/Mac/Build.sh UnrealEditor Mac Development -architecture=arm64 -NoUBTMakefiles
           df -h .
+  kul-hatti-device:
+    name: Kül Hattı 7.1 • UE 5.6 • unsigned iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - unreal
+      xcode: "16.2"
+    scripts:
+      - name: Check source geometry and game rules
+        script: |
+          set -eu
+          unset UE_GITHUB_TOKEN
+          bash Scripts/Check.sh
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+      - name: Fetch authorized Epic 5.6 branch
+        script: |
+          set -eu
+          : "${UE_GITHUB_TOKEN:?Missing Codemagic secure variable in unreal group}"
+          helper="$(mktemp)"
+          trap 'rm -f "$helper"' EXIT
+          cat > "$helper" <<'ASK'
+          #!/bin/sh
+          case "$1" in
+            *Username*github.com*) echo x-access-token ;;
+            *Password*github.com*) printf '%s\n' "$UE_GITHUB_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASK
+          chmod 700 "$helper"
+          export LC_ALL=C GIT_TERMINAL_PROMPT=0
+          GIT_ASKPASS="$helper" git -c credential.helper= -c http.followRedirects=false clone \
+            --depth 1 --single-branch --branch 5.6 https://github.com/EpicGames/UnrealEngine.git "$HOME/KulHattiEngine"
+          unset UE_GITHUB_TOKEN
+          git -C "$HOME/KulHattiEngine" rev-parse HEAD
+      - name: Prepare Mac and iOS dependencies
+        script: |
+          set -eu
+          unset UE_GITHUB_TOKEN
+          cd "$HOME/KulHattiEngine"
+          bash Setup.sh --exclude=Win64 --exclude=Win32 --exclude=Linux --exclude=LinuxArm64 --exclude=Android --exclude=TVOS --exclude=HoloLens
+          df -h .
+      - name: Build game editor and generate the field material
+        script: |
+          set -eu
+          unset UE_GITHUB_TOKEN
+          UE_ROOT="$HOME/KulHattiEngine" bash Scripts/Prepare.sh
+      - name: Cook for iPhone and verify unsigned package
+        script: |
+          set -eu
+          unset UE_GITHUB_TOKEN
+          UE_ROOT="$HOME/KulHattiEngine" bash Scripts/BuildUnsignedIOS.sh
+    artifacts:
+      - Artifacts/Kul-Hatti-7.1-Unsigned.ipa
+      - Saved/Logs/*.log

@@ -7,6 +7,13 @@ case "$(uname -s)" in
  Linux) PLATFORM=Linux; EDITOR="$UE_ROOT/Engine/Binaries/Linux/UnrealEditor";;
  *) echo "Use the Editor on Windows"; exit 1;;
 esac
-"$UE_ROOT/Engine/Build/BatchFiles/$PLATFORM/Build.sh" BattleRoyaleEditor "$PLATFORM" Development -Project="$ROOT/BattleRoyale.uproject" -WaitMutex
-"$EDITOR" "$ROOT/BattleRoyale.uproject" -ExecutePythonScript="$ROOT/Content/Python/init_unreal.py" -unattended -nop4 -nullrhi -nosplash
+if [[ "$PLATFORM" = Mac && ! -f "$UE_ROOT/Engine/Build/InstalledBuild.txt" ]]; then
+  (cd "$UE_ROOT"
+   if [[ ! -f Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll ]]; then
+     bash GenerateProjectFiles.sh -project="$ROOT/BattleRoyale.uproject" -game -engine
+   fi
+   bash Engine/Build/BatchFiles/Mac/Build.sh ShaderCompileWorker Mac Development -architecture=arm64)
+fi
+bash "$UE_ROOT/Engine/Build/BatchFiles/$PLATFORM/Build.sh" BattleRoyaleEditor "$PLATFORM" Development -Project="$ROOT/BattleRoyale.uproject" -WaitMutex
+"$EDITOR" "$ROOT/BattleRoyale.uproject" -ExecutePythonScript="$ROOT/Content/Python/init_unreal.py" -unattended -nop4 -nullrhi -nosplash -stdout -FullStdOutLogOutput
 test -s "$ROOT/Content/KH/M_Field.uasset"

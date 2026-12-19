@@ -42,7 +42,16 @@ enum Code
     Join,
     Erase,
     Less,
-    More
+    More,
+    FineAim,
+    Calibrate,
+    Axis,
+    Invert,
+    Layout,
+    DragMap,
+    DragTeam,
+    ResetHud,
+    Settings
 };
 static constexpr int weapon = 80, scope = 90, digit = 110;
 } // namespace keys
@@ -76,6 +85,19 @@ void ABRMobileController::BeginPlay()
     GConfig->GetInt(TEXT("Coast"), TEXT("Team"), TeamSide, GGameUserSettingsIni);
     GConfig->GetFloat(TEXT("Coast"), TEXT("Touch"), Sensitivity, GGameUserSettingsIni);
     GConfig->GetFloat(TEXT("Coast"), TEXT("Gyro"), GyroScale, GGameUserSettingsIni);
+    GConfig->GetString(TEXT("Coast"), TEXT("Nick"), Nick, GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("Coast"), TEXT("SwapAxis"), SwapAxis, GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("Coast"), TEXT("InvertAim"), InvertAim, GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("Coast"), TEXT("DragLayout"), DragLayout, GGameUserSettingsIni);
+    GConfig->GetFloat(TEXT("Coast"), TEXT("RadarX"), RadarX, GGameUserSettingsIni);
+    GConfig->GetFloat(TEXT("Coast"), TEXT("RadarY"), RadarY, GGameUserSettingsIni);
+    GConfig->GetFloat(TEXT("Coast"), TEXT("RosterX"), RosterX, GGameUserSettingsIni);
+    GConfig->GetFloat(TEXT("Coast"), TEXT("RosterY"), RosterY, GGameUserSettingsIni);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 5; j++)
+            GConfig->GetFloat(TEXT("Coast"), *FString::Printf(TEXT("Aim%d_%d"), i, j), OpticScale[i][j],
+                              GGameUserSettingsIni);
+    ServerGreet();
 }
 kh::Game *ABRMobileController::State() const
 {
@@ -89,10 +111,12 @@ void ABRMobileController::ServerLobby_Implementation(int32 squad, int32 suit)
 {
     if (Slot >= 0)
         return;
-    LobbyGroup = FMath::Clamp(squad, 0, 25);
-    LobbySuit = FMath::Clamp(suit, 0, 3);
     if (auto *gm = GetWorld()->GetAuthGameMode<ABRGameMode>())
-        gm->UpdateLineups();
+    {
+        if (gm->Club.team(Number, squad, suit) != kh::Feedback::Ok)
+            ClientNote(TEXT("Ekip dolu veya seçim geçersiz"));
+        gm->SyncDirectory();
+    }
 }
 void ABRMobileController::ClientLineup_Implementation(int32 pack)
 {
@@ -109,6 +133,9 @@ void ABRMobileController::ServerReturn_Implementation()
         g->disconnect(Slot);
     Slot = -1;
     ClientReady(-1, 0, 0);
+    if (auto *gm = GetWorld()->GetAuthGameMode<ABRGameMode>())
+        if (gm->Club.people.count(Number))
+            gm->Club.people.at(Number).playing = false;
     ServerLobby_Implementation(LobbyGroup, LobbySuit);
 }
 void ABRMobileController::ClientReady_Implementation(int32 id, int32 map, int32 result)
@@ -171,6 +198,18 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
     if (id > 0 && id <= int(kh::Operation::Slide))
     {
         LocalAction(kh::Operation(id));
+        return;
+    }
+    if (id >= 150 && id < 180)
+    {
+        int ix = (id - 150) / 2;
+        auto &value = OpticScale[ix / 5][ix % 5];
+        value = float(kh::clamp(value + (id % 2 ? .05 : -.05), .1, 3));
+        return;
+    }
+    if (id >= 200)
+    {
+        SocialTap(id);
         return;
     }
     if (id >= k::digit)
@@ -241,6 +280,9 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
         Panel = 3;
         break;
     case k::Close:
+        EditMode = 0;
+        ChatPeer = 0;
+        RemovePeer = 0;
         Panel = 0;
         break;
     case k::Return:
@@ -252,6 +294,31 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
     case k::Sound:
         SoundOn = !SoundOn;
         break;
+    case k::Settings:
+        Panel = 3;
+        break;
+    case k::FineAim:
+        Panel = 6;
+        break;
+    case k::Layout:
+        Panel = 7;
+        break;
+    case k::ResetHud:
+        DragLayout = false;
+        MapSide = 1;
+        TeamSide = 0;
+        break;
+    case k::Calibrate:
+        UseGyro = true;
+        MotionFilter.reset();
+        break;
+    case k::Axis:
+        SwapAxis = !SwapAxis;
+        MotionFilter = {};
+        break;
+    case k::Invert:
+        InvertAim = !InvertAim;
+        break;
     case k::Gyro:
         UseGyro = !UseGyro;
         break;
@@ -259,10 +326,14 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
         FirstPerson = !FirstPerson;
         break;
     case k::MirrorMap:
+        DragLayout = false;
         MapSide = !MapSide;
+        TeamSide = !MapSide;
         break;
     case k::MirrorTeam:
+        DragLayout = false;
         TeamSide = !TeamSide;
+        MapSide = !TeamSide;
         break;
     case k::Slow:
     case k::Fast:
@@ -288,7 +359,7 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
     }
     if (id == k::Squad || id == k::Costume)
         ServerLobby(Group, Style);
-    if (id == k::Close || id == k::Costume)
+    if (id == k::Close || id == k::Costume || id == k::Return)
     {
         GConfig->SetBool(TEXT("Coast"), TEXT("Motion"), UseGyro, GGameUserSettingsIni);
         GConfig->SetBool(TEXT("Coast"), TEXT("Sound"), SoundOn, GGameUserSettingsIni);
@@ -298,6 +369,17 @@ void ABRMobileController::Tap(int32 id, FVector2D at)
         GConfig->SetInt(TEXT("Coast"), TEXT("Team"), TeamSide, GGameUserSettingsIni);
         GConfig->SetFloat(TEXT("Coast"), TEXT("Touch"), Sensitivity, GGameUserSettingsIni);
         GConfig->SetFloat(TEXT("Coast"), TEXT("Gyro"), GyroScale, GGameUserSettingsIni);
+        GConfig->SetBool(TEXT("Coast"), TEXT("SwapAxis"), SwapAxis, GGameUserSettingsIni);
+        GConfig->SetBool(TEXT("Coast"), TEXT("InvertAim"), InvertAim, GGameUserSettingsIni);
+        GConfig->SetBool(TEXT("Coast"), TEXT("DragLayout"), DragLayout, GGameUserSettingsIni);
+        GConfig->SetFloat(TEXT("Coast"), TEXT("RadarX"), RadarX, GGameUserSettingsIni);
+        GConfig->SetFloat(TEXT("Coast"), TEXT("RadarY"), RadarY, GGameUserSettingsIni);
+        GConfig->SetFloat(TEXT("Coast"), TEXT("RosterX"), RosterX, GGameUserSettingsIni);
+        GConfig->SetFloat(TEXT("Coast"), TEXT("RosterY"), RosterY, GGameUserSettingsIni);
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 5; j++)
+                GConfig->SetFloat(TEXT("Coast"), *FString::Printf(TEXT("Aim%d_%d"), i, j), OpticScale[i][j],
+                                  GGameUserSettingsIni);
         GConfig->Flush(false, GGameUserSettingsIni);
     }
 }
@@ -310,6 +392,15 @@ void ABRMobileController::SampleInput(float seconds)
         return;
     auto *game = State();
     double zoom = game && Ads ? FMath::Max(1.45, double(game->roster[Slot].lens())) : 1;
+    const int optic = game && Ads ? kh::magnificationIndex(game->roster[Slot].lens()) : 0;
+    kh::Motion::Pair motion;
+    if (UseGyro)
+    {
+        FVector tilt, rate, gravity, acceleration;
+        GetInputMotionState(tilt, rate, gravity, acceleration);
+        motion = MotionFilter.sample(rate.X, rate.Y, rate.Z, seconds, GetWorld()->GetTimeSeconds(), SwapAxis);
+    }
+    double horizontal = 0, vertical = 0;
     bool fire = false, run = false, touched = false;
     Stick = FVector2D::ZeroVector;
     for (int j = 0; j <= 10; ++j)
@@ -345,6 +436,39 @@ void ABRMobileController::SampleInput(float seconds)
         }
         FVector2D delta = pos - finger.At;
         finger.At = pos;
+        if (Panel == 7 && (finger.Key == k::DragMap || finger.Key == k::DragTeam))
+        {
+            double extent = .227 * h / w;
+            if (!DragLayout)
+            {
+                RadarX = MapSide ? .95 - extent : .05;
+                RadarY = .047;
+                RosterX = TeamSide ? .758 : .05;
+                RosterY = TeamSide == MapSide ? .284 : .046;
+            }
+            DragLayout = true;
+            bool radar = finger.Key == k::DragMap;
+            auto &axisX = radar ? RadarX : RosterX;
+            auto &axisY = radar ? RadarY : RosterY;
+            const double dx = radar ? extent : .19;
+            const bool right = pos.X > w * .5;
+            axisX = float(kh::clamp(pos.X / w - dx * .5, right ? .676 : .044, (right ? .956 : .324) - dx));
+            axisY = float(kh::clamp(axisY + delta.Y / h, .042, radar ? .08 : .092));
+            if (radar)
+            {
+                MapSide = right;
+                TeamSide = !right;
+                if ((RosterX > .5) == right)
+                    RosterX = right ? .05f : .758f;
+            }
+            else
+            {
+                TeamSide = right;
+                MapSide = !right;
+                if ((RadarX > .5) == right)
+                    RadarX = right ? .05f : float(.95 - extent);
+            }
+        }
         if (Panel)
             continue;
         if (finger.Key == k::StickPad)
@@ -359,8 +483,8 @@ void ABRMobileController::SampleInput(float seconds)
             fire = true;
         if (finger.Key == k::Look || finger.Key == k::Fire)
         {
-            YawRad += delta.X * Sensitivity * 2.48 / h / zoom;
-            PitchRad -= delta.Y * Sensitivity * 2.48 / h / zoom;
+            horizontal += delta.X;
+            vertical -= delta.Y;
         }
     }
     if (!State())
@@ -371,16 +495,11 @@ void ABRMobileController::SampleInput(float seconds)
         Panel = Panel ? 0 : 2;
     if (!Panel)
     {
-        if (UseGyro)
-        {
-            FVector tilt, rate, gravity, acceleration;
-            GetInputMotionState(tilt, rate, gravity, acceleration);
-            if (!rate.ContainsNaN())
-            {
-                YawRad -= rate.Z * seconds * GyroScale / zoom;
-                PitchRad += rate.X * seconds * GyroScale / zoom;
-            }
-        }
+        fire |= IsInputKeyDown(EKeys::F);
+        const double touch = Sensitivity * 2.48 / h * OpticScale[fire ? 1 : 0][optic] / zoom;
+        const double gyro = GyroScale * OpticScale[2][optic] / zoom;
+        YawRad += horizontal * touch + motion.x * gyro;
+        PitchRad += vertical * touch + motion.y * gyro * (InvertAim ? -1 : 1);
         if (IsInputKeyDown(EKeys::W))
             Stick.Y = -1;
         if (IsInputKeyDown(EKeys::S))
@@ -390,7 +509,6 @@ void ABRMobileController::SampleInput(float seconds)
         if (IsInputKeyDown(EKeys::A))
             Stick.X = -1;
         run |= IsInputKeyDown(EKeys::LeftShift) || Stick.Y < -.94;
-        fire |= IsInputKeyDown(EKeys::F);
         if (WasInputKeyJustPressed(EKeys::RightMouseButton))
             Ads = !Ads;
         if (WasInputKeyJustPressed(EKeys::SpaceBar))
@@ -493,13 +611,224 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
         label(TEXT("Model paketi bulunamadı • Field/Kit.khm"), .5, .06, .045, amber);
     if (g && (g->phase == kh::Phase::Final || g->roster[Slot].hp <= 0))
         Panel = 0;
+    if (Panel == 5)
+    {
+        rect(0, 0, 1, 1, FLinearColor(.004f, .009f, .016f, .79f));
+        rect(.046, .042, .908, .91, FLinearColor(.012f, .026f, .041f, .94f));
+        rect(.046, .042, .004, .91, amber);
+        VisibleNumbers.Reset();
+        if (EditMode)
+        {
+            button(214, TEXT("GERİ"), .072, .075, .126, .083);
+            label(EditMode == 3   ? ChatName + TEXT("  /  ") + FString::FromInt(ChatPeer)
+                  : EditMode == 1 ? FString(TEXT("OYUNCU ADI"))
+                                  : FString(TEXT("İSİM VEYA ID ARA")),
+                  .50, .116, .052, snow, .51);
+            button(215, TEXT("TEMİZLE"), .799, .075, .126, .083);
+            if (EditMode == 3)
+            {
+                int n = 0;
+                for (int j = Chats.Num() - 1; j >= 0 && n < 4; --j)
+                {
+                    const auto &line = Chats[j];
+                    if (line.Peer != ChatPeer)
+                        continue;
+                    double ly = .361 - n++ * .054;
+                    rect(line.Incoming ? .079 : .269, ly - .023, .65, .047,
+                         line.Incoming ? ink : FLinearColor(.028, .106, .137, .9));
+                    label(line.Body, line.Incoming ? .404 : .594, ly, .034, line.Incoming ? sea : snow, .614);
+                }
+                if (!n)
+                    label(TEXT("Bu oturumdaki ilk mesajını gönder"), .5, .26, .041, fog);
+            }
+            else
+            {
+                label(EditMode == 1 ? TEXT("En fazla 16 karakter") : TEXT("Oyuncu adı veya altı haneli oda ID’si"),
+                      .5, .26, .045, fog);
+            }
+            label(Status, .5, .42, .034, amber, .75);
+            rect(.072, .452, .665, .091, ink);
+            label(Typed.IsEmpty() ? FString(TEXT("…")) : Typed, .407, .497, .051, snow, .627);
+            button(212,
+                   EditMode == 3   ? TEXT("GÖNDER")
+                   : EditMode == 1 ? TEXT("KAYDET")
+                                   : TEXT("ARA"),
+                   .748, .452, .177, .091, true);
+            const FString lines[] = {TEXT("1234567890.-"), TEXT("QWERTYUIOPĞÜ"), TEXT("ASDFGHJKLŞİ"),
+                                     TEXT("ZXCVBNMÖÇ!?")};
+            for (int row = 0; row < 4; ++row)
+            {
+                auto &l = lines[row];
+                double step = .699 / l.Len();
+                for (int j = 0; j < l.Len(); ++j)
+                {
+                    TCHAR c = l[j], display = LowerCase ? (c == TEXT('İ')   ? TEXT('i')
+                                                           : c == TEXT('I') ? TEXT('ı')
+                                                                            : FChar::ToLower(c))
+                                                        : c;
+                    button(1000 + int(c), FString::Chr(display), .072 + j * step, .566 + .086 * row, step - .004,
+                           .078);
+                }
+            }
+            button(211, TEXT("SİL"), .778, .566, .147, .079);
+            button(213, TEXT("Aa"), .778, .654, .147, .079, LowerCase);
+            button(1032, TEXT("BOŞLUK"), .778, .742, .147, .155);
+            return;
+        }
+        const TCHAR *visibility[] = {TEXT("MÜSAİT"), TEXT("RAHATSIZ ETME"), TEXT("GİZLİ")};
+        button(206, Nick.IsEmpty() ? FString(TEXT("AD SEÇ")) : Nick, .069, .075, .206, .092);
+        label(FString::Printf(TEXT("ID   %06d"), Number), .171, .202, .035, sea);
+        button(205, visibility[FMath::Clamp(Presence, 0, 2)], .069, .255, .206, .095);
+        int friends = 0, requests = 0, online = 0, teamCount = 0;
+        TArray<const FKHDirectoryRow *> filtered;
+        auto fold = [](FString v) {
+            v.ReplaceInline(TEXT("İ"), TEXT("I"), ESearchCase::CaseSensitive);
+            v.ReplaceInline(TEXT("ı"), TEXT("I"), ESearchCase::CaseSensitive);
+            return v.ToUpper();
+        };
+        for (const auto &r : People)
+        {
+            bool member = Group && r.Squad == Group;
+            friends += int(r.Linked);
+            online += int(r.Availability > 0);
+            teamCount += int(member);
+            requests += int(r.Incoming || r.Invitation);
+            bool show = PeopleTab == 0   ? r.Linked
+                        : PeopleTab == 1 ? r.Availability > 0
+                        : PeopleTab == 2 ? (r.Incoming || r.Invitation)
+                                         : member;
+            if (!show)
+                continue;
+            if (!Filter.IsEmpty() && !fold(r.Alias).Contains(fold(Filter)) &&
+                !FString::FromInt(r.Number).Contains(Filter))
+                continue;
+            filtered.Add(&r);
+        }
+        const TCHAR *tabs[] = {TEXT("ARKADAŞ"), TEXT("ODADA"), TEXT("İSTEKLER"), TEXT("EKİP")};
+        const int counts[] = {friends, online, requests, teamCount};
+        for (int j = 0; j < 4; ++j)
+            button(201 + j, FString::Printf(TEXT("%s    %d"), tabs[j], counts[j]), .069, .392 + .122 * j, .206,
+                   .104, PeopleTab == j);
+        button(207, Filter.IsEmpty() ? FString(TEXT("İsim veya ID ara")) : Filter, .301, .075, .319, .092);
+        button(208, TEXT("SIFIRLA"), .63, .075, .129, .092);
+        button(k::Close, TEXT("KAPAT"), .776, .075, .15, .092);
+        int pages = FMath::Max(1, (filtered.Num() + 3) / 4);
+        PeoplePage = FMath::Clamp(PeoplePage, 0, pages - 1);
+        const TCHAR *stateNames[] = {TEXT("Çevrim dışı"), TEXT("Müsait"), TEXT("Meşgul"), TEXT("Maçta")};
+        for (int j = 0; j < 4 && 4 * PeoplePage + j < filtered.Num(); ++j)
+        {
+            auto &r = *filtered[4 * PeoplePage + j];
+            VisibleNumbers.Add(r.Number);
+            double top = .217 + j * .145;
+            int base = 300 + j * 10;
+            rect(.301, top, .625, .127, FLinearColor(.036, .055, .074, .99));
+            rect(.301, top, .003, .127, r.Availability == 1 ? sea : fog);
+            label(r.Alias, .411, top + .042, .048, snow, .193);
+            label(FString::Printf(TEXT("%06d   •   %s"), r.Number, stateNames[r.Availability]), .41, top + .094,
+                  .031, fog, .191);
+            if (r.Incoming || r.Invitation)
+            {
+                label(r.Invitation ? TEXT("Ekip daveti") : TEXT("Arkadaşlık"), .591, top + .062, .037, amber, .138);
+                button(base + (r.Invitation ? 4 : 1), r.Invitation ? TEXT("KATIL") : TEXT("KABUL"), .674,
+                       top + .018, .116, .09, true);
+                button(base + (r.Invitation ? 5 : 2), TEXT("REDDET"), .799, top + .018, .114, .09);
+            }
+            else if (r.Linked)
+            {
+                button(base + 6, TEXT("MESAJ"), .529, top + .018, .118, .09, Unread.Contains(r.Number));
+                if (r.Availability == 1 && (!Group || r.Squad != Group))
+                    button(base + 3, TEXT("ÇAĞIR"), .656, top + .018, .124, .09, true);
+                else
+                    label(r.Availability == 1 ? TEXT("Ekipte") : TEXT("—"), .716, top + .062, .037, sea);
+                button(base + 7, RemovePeer == r.Number ? TEXT("ONAYLA") : TEXT("SİL"), .79, top + .018, .123, .09,
+                       RemovePeer == r.Number);
+            }
+            else if (r.Sent)
+                label(TEXT("İstek gönderildi"), .762, top + .061, .041, fog);
+            else
+                button(base, TEXT("+ ARKADAŞ EKLE"), .671, top + .018, .242, .09, true);
+        }
+        if (filtered.IsEmpty())
+        {
+            label(!Filter.IsEmpty() ? TEXT("Aramana uygun oyuncu yok")
+                  : PeopleTab == 0  ? TEXT("Henüz arkadaşın yok")
+                  : PeopleTab == 2  ? TEXT("Bekleyen istek yok")
+                  : PeopleTab == 3  ? TEXT("Henüz ekip arkadaşı yok")
+                                    : TEXT("Odada başka oyuncu yok"),
+                  .613, .43, .052, snow, .56);
+            label(GetNetMode() == NM_Standalone ? TEXT("Lobide oda aç veya IP ile bağlan")
+                                                : TEXT("Aynı odaya bağlı oyuncular burada görünür"),
+                  .613, .515, .039, fog, .54);
+        }
+        label(Status, .503, .859, .036, amber, .385);
+        if (pages > 1)
+        {
+            button(209, TEXT("<"), .719, .817, .062, .084);
+            label(FString::Printf(TEXT("%d/%d"), PeoplePage + 1, pages), .819, .857, .038, snow);
+            button(210, TEXT(">"), .864, .817, .062, .084);
+        }
+        return;
+    }
     if (Panel)
     {
         rect(0, 0, 1, 1, FLinearColor(.008f, .014f, .023f, .86f));
-        button(k::Close, TEXT("KAPAT"), .83, .06, .12, .086);
+        if (Panel != 7)
+            button(k::Close, TEXT("KAPAT"), .83, .06, .12, .086);
+        if (Panel == 7)
+        {
+            double dx = .227 * h / w;
+            double rx = DragLayout ? kh::clamp(RadarX, .044, .956 - dx) : MapSide ? .95 - dx : .05;
+            double ry = DragLayout ? RadarY : .047, tx = DragLayout ? RosterX : TeamSide ? .758 : .05;
+            double ty = DragLayout ? RosterY : TeamSide == MapSide ? .284 : .046;
+            button(k::DragMap, TEXT("HARİTA"), rx, ry, dx, .227, true);
+            button(k::DragTeam, TEXT("EKİP"), tx, ty, .19, .158);
+            rect(.05, .422, .9, .003, fog);
+            label(TEXT("Haritayı ve ekip listesini sürükle"), .5, .485, .047, snow, .47);
+            button(k::ResetHud, TEXT("SIFIRLA"), .074, .786, .19, .12);
+            button(k::Settings, TEXT("GERİ"), .417, .786, .166, .12);
+            button(k::Close, TEXT("KAYDET"), .733, .786, .19, .12, true);
+            return;
+        }
+        if (Panel == 6)
+        {
+            button(k::Settings, TEXT("GERİ"), .05, .06, .12, .086);
+            label(TEXT("DÜRBÜN HASSASİYETİ"), .5, .093, .061, snow);
+            const TCHAR *titles[] = {TEXT("KAMERA"), TEXT("ATEŞ"), TEXT("JİROSKOP")};
+            for (int i = 0; i < 3; i++)
+            {
+                double x = .203 + i * .246;
+                label(titles[i], x + .104, .194, .042, sea);
+                for (int j = 0; j < 5; j++)
+                {
+                    double y = .242 + j * .094;
+                    if (!i)
+                        label(j ? FString::Printf(TEXT("%dx"), kh::zooms[j - 1]) : FString(TEXT("Genel")), .121,
+                              y + .038, .043, snow);
+                    int action = 150 + 2 * (i * 5 + j);
+                    button(action, TEXT("−"), x, y, .05, .077);
+                    label(FString::Printf(TEXT("%.0f %%"), OpticScale[i][j] * 100), x + .105, y + .038, .043, snow);
+                    button(action + 1, TEXT("+"), x + .16, y, .05, .077);
+                    rect(x + .057, y + .074, .094 * OpticScale[i][j] / 3., .004, amber);
+                }
+            }
+            button(k::Calibrate, TEXT("KALİBRE ET"), .105, .763, .235, .091);
+            button(k::Axis, SwapAxis ? TEXT("EKSEN 2") : TEXT("EKSEN 1"), .383, .763, .235, .091, SwapAxis);
+            button(k::Invert, TEXT("DİKEY TERS"), .659, .763, .235, .091, InvertAim);
+            const bool active = GetWorld()->GetTimeSeconds() - MotionFilter.lastSignal < 2.;
+            label(!UseGyro                   ? TEXT("Jiroskop kapalı")
+                  : MotionFilter.calibrating ? TEXT("Telefonu sabit tut")
+                  : MotionFilter.failed      ? TEXT("Ölçüm yetersiz, sabit tutup tekrar dene")
+                  : !active                  ? TEXT("Sensör verisi bekleniyor • telefonu hafifçe eğ")
+                  : MotionFilter.calibrated  ? TEXT("Kalibrasyon tamamlandı")
+                                             : TEXT("Sensör verisi alınıyor"),
+                  .5, .912, .04, active ? sea : amber, .8);
+            return;
+        }
         if (Panel == 3)
         {
-            label(TEXT("AYARLAR"), .23, .12, .073, snow);
+            label(TEXT("AYARLAR"), .186, .12, .066, snow, .23);
+            button(k::Layout, TEXT("DÜZEN"), .35, .068, .17, .092);
+            button(k::FineAim, TEXT("HASSASİYET"), .535, .068, .236, .092, true);
             button(k::Gyro, UseGyro ? TEXT("Jiroskop açık") : TEXT("Jiroskop kapalı"), .13, .25, .32, .109,
                    UseGyro);
             button(k::Sound, SoundOn ? TEXT("Ses açık") : TEXT("Ses kapalı"), .13, .39, .32, .109, SoundOn);
@@ -568,6 +897,15 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
               : GetNetMode() == NM_Client     ? TEXT("ODAYA BAĞLANDIN")
                                               : TEXT("KIYI OPERASYONU"),
               .18, .303, .038, snow);
+        int notices = Unread.Num();
+        for (const auto &row : People)
+            if (row.Incoming || row.Invitation)
+                ++notices;
+        button(200,
+               notices ? FString::Printf(TEXT("ÇAĞIR    /    %d YENİ"), notices)
+                       : FString(TEXT("ÇAĞIR   /   ARKADAŞLAR")),
+               .055, .381, .25, .106, notices > 0);
+        label(FString::Printf(TEXT("%s    •    %06d"), *Nick, Number), .181, .535, .036, snow, .244);
         if (GetNetMode() == NM_Standalone)
         {
             button(k::Host, TEXT("ODA AÇ"), .746, .095, .19, .097);
@@ -603,6 +941,11 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
     bool big = Panel == 1;
     double size = h * (big ? .85 : .227), sx = size / w, sy = size / h;
     double x = big ? .5 - sx * .5 : MapSide ? .95 - sx : .05, y = big ? .072 : .047;
+    if (!big && DragLayout)
+    {
+        x = kh::clamp(RadarX, .044, .956 - sx);
+        y = RadarY;
+    }
     rect(x, y, sx, sy, FLinearColor(.065, .15, .12, .93));
     Zones.Add(FKHZone{big ? k::Marker : k::Map, {x * w, y * h}, {size, size}});
     auto uv = [&](kh::V v) {
@@ -671,6 +1014,11 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
         return;
     }
     double tx = TeamSide ? .758 : .05, ty = TeamSide == MapSide ? .284 : .046;
+    if (DragLayout)
+    {
+        tx = RosterX;
+        ty = RosterY;
+    }
     rect(tx, ty, .19, .067, ink);
     label(FString::Printf(TEXT("KALAN  %d    /    %d ELEME"), g->living, p.score), tx + .095, ty + .033, .037, snow,
           .174);
@@ -680,7 +1028,7 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
             label(FString::Printf(TEXT("Ekip %02d   /   %d m"), i + 1, int((g->roster[i].pos - p.pos).len())),
                   tx + .082, ty + .097 + .044 * mate++, .035, sea);
     button(k::Options, TEXT("AYARLAR"), .866, .877, .088, .076);
-    button(k::Map, TEXT("HARİTA"), .685, .045, .087, .077);
+    // The radar itself is the map button, including after layout changes.
     if (g->phase == kh::Phase::Warm)
     {
         rect(.328, .09, .344, .077, ink);
@@ -707,7 +1055,7 @@ void ABRMobileController::DrawUI(ABRHUD *hud, float w, float h)
         button(int(O::Jump), TEXT("ATLA"), .733, .535, .199, .16, true);
         return;
     }
-    Zones.Add(FKHZone{k::StickPad, {.067 * w, .518 * h}, {.19 * w, .362 * h}});
+    Zones.Add(FKHZone{k::StickPad, {.067 * w, .518 * h}, {.19 * w, .345 * h}});
     circle(.162, .699, h * .126, FLinearColor(1, 1, 1, .49), 3);
     circle(.162 + Stick.X * .096 * h / w, .699 + Stick.Y * .096, h * .052, snow, 5);
     if (p.mode == kh::Mode::Chute || p.mode == kh::Mode::Dive)
