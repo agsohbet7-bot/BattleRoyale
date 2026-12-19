@@ -5,6 +5,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UBRHealthComponent;
 
 UCLASS()
 class BATTLEROYALE_API ABRCharacter : public ACharacter
@@ -12,6 +13,7 @@ class BATTLEROYALE_API ABRCharacter : public ACharacter
  GENERATED_BODY()
 public:
  ABRCharacter();
+ UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UBRHealthComponent> HealthComponent;
  virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<USpringArmComponent> CameraBoom;
  UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UCameraComponent> FollowCamera;
