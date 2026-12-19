@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "map": {
+    "id": "northshore",
+    "sizeMeters": 4000,
+    "regions": [
+      "Coastal town",
+      "Pine forest",
+      "Industrial harbor",
+      "Mountain village",
+      "Farmland"
+    ],
+    "targetPlayers": 100
+  },
+  "characters": [
+    {
+      "id": "male_base",
+      "rig": "humanoid"
+    },
+    {
+      "id": "female_base",
+      "rig": "humanoid"
+    }
+  ],
+  "outfits": [
+    "urban",
+    "forest",
+    "desert",
+    "winter"
+  ],
+  "weapons": [
+    "AKM",
+    "SCAR-L",
+    "SMG",
+    "shotgun",
+    "sniper"
+  ],
+  "vehicles": [
+    "offroad",
+    "sedan",
+    "motorcycle",
+    "boat"
+  ],
+  "environment": [
+    "house",
+    "warehouse",
+    "tree",
+    "rock",
+    "road",
+    "bridge"
+  ],
+  "requirements": {
+    "mobileLOD": true,
+    "originalOrLicensedAssets": true,
+    "enemyHealthMarkers": false,
+    "footstepAndGunshotMinimapEvents": true,
+    "outfitPersists": true
+  },
+  "status": "design manifest only; meshes, textures, rigs, animations and gameplay not yet implemented"
+}
