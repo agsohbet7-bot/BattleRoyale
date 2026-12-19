@@ -1,0 +1,19 @@
+workflows:
+  unreal-ios:
+    name: Unreal iOS unsigned build readiness
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      xcode: latest
+    scripts:
+      - name: Check Unreal and Xcode availability
+        script: |
+          set -eu
+          xcodebuild -version
+          df -h
+          UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.6}"
+          if [ ! -f "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" ]; then
+            echo "Unreal Engine 5.6 is not installed on this runner."
+            exit 1
+          fi
+          echo "Unreal Engine found at $UE_ROOT"
