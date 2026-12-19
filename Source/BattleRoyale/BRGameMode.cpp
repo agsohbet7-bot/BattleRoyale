@@ -1,3 +1,10 @@
 #include "BRGameMode.h"
 #include "BRCharacter.h"
-ABRGameMode::ABRGameMode() { DefaultPawnClass = ABRCharacter::StaticClass(); }
+#include "BRMobileController.h"
+#include "BRMatchState.h"
+ABRGameMode::ABRGameMode()
+{
+ DefaultPawnClass = ABRCharacter::StaticClass();
+ PlayerControllerClass = ABRMobileController::StaticClass();
+ GameStateClass = ABRMatchState::StaticClass();
+}
