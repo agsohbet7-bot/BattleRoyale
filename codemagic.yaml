@@ -1,8 +1,8 @@
 workflows:
   unreal-ios:
-    name: Unreal 5.6 source download
+    name: Unreal 5.6 Mac and iOS setup
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 45
     environment:
       groups:
         - unreal
@@ -28,3 +28,10 @@ workflows:
           du -sh "$HOME/ue56"
           df -h .
           xcodebuild -version
+      - name: Install Unreal dependencies for Mac and iOS
+        script: |
+          set -eu
+          cd "$HOME/ue56"
+          bash Setup.sh --exclude=Win64 --exclude=Win32 --exclude=Linux --exclude=LinuxArm64 --exclude=Android --exclude=TVOS --exclude=HoloLens
+          du -sh "$HOME/ue56"
+          df -h .
