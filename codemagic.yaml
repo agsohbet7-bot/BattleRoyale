@@ -1,12 +1,15 @@
 workflows:
   unreal-ios:
-    name: Unreal 5.6 source access check
+    name: Unreal 5.6 source download
     instance_type: mac_mini_m2
-    max_build_duration: 5
+    max_build_duration: 30
     environment:
       groups:
         - unreal
       xcode: latest
+    cache:
+      cache_paths:
+        - $HOME/ue56
     scripts:
       - name: Verify authorized Unreal source access
         script: |
@@ -18,5 +21,10 @@ workflows:
           printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) echo x-access-token;; *) printf "%s\\n" "$UE_GITHUB_TOKEN";; esac' > "$helper"
           chmod 700 "$helper"
           GIT_ASKPASS="$helper" git -c credential.helper= ls-remote --exit-code https://github.com/EpicGames/UnrealEngine.git refs/heads/5.6
+          if [ ! -d "$HOME/ue56/.git" ]; then
+            GIT_ASKPASS="$helper" git -c credential.helper= clone --depth 1 --single-branch --branch 5.6 https://github.com/EpicGames/UnrealEngine.git "$HOME/ue56"
+          fi
+          git -C "$HOME/ue56" rev-parse HEAD
+          du -sh "$HOME/ue56"
           df -h .
           xcodebuild -version
