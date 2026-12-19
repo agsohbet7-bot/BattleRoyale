@@ -39,5 +39,7 @@ workflows:
         script: |
           set -eu
           cd "$HOME/ue56"
+          bash GenerateProjectFiles.sh
+          test -f Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll
           bash Engine/Build/BatchFiles/Mac/Build.sh UnrealEditor Mac Development -architecture=arm64 -NoUBTMakefiles
           df -h .
