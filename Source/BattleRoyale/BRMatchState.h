@@ -13,6 +13,9 @@ class BATTLEROYALE_API ABRMatchState : public AGameStateBase
 public:
  UPROPERTY(Replicated, BlueprintReadOnly) EBRPhase Phase = EBRPhase::Lobby;
  UPROPERTY(Replicated, BlueprintReadOnly) int32 AlivePlayers = 0;
+ UPROPERTY(Replicated, BlueprintReadOnly) float PlayTime = 0;
+ UPROPERTY(Replicated, BlueprintReadOnly) float ReturnTime = 0;
+ UPROPERTY(Replicated, BlueprintReadOnly) FString WinnerName;
  virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
  UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly) void SetMatchStatus(EBRPhase NewPhase, int32 NewAliveCount);
 };

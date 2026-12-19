@@ -14,7 +14,7 @@ void UBRHealthComponent::BeginPlay()
 void UBRHealthComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
  Super::GetLifetimeReplicatedProps(OutLifetimeProps);
- DOREPLIFETIME(UBRHealthComponent, Health);
+ DOREPLIFETIME_CONDITION(UBRHealthComponent, Health, COND_OwnerOnly);
 }
 void UBRHealthComponent::ApplyHealthDelta(float Delta)
 {
@@ -23,3 +23,9 @@ void UBRHealthComponent::ApplyHealthDelta(float Delta)
  OnRep_Health();
 }
 void UBRHealthComponent::OnRep_Health() { OnHealthChanged.Broadcast(Health); }
+void UBRHealthComponent::ResetHealth()
+{
+    if (!GetOwner()->HasAuthority()) return;
+    Health = FMath::Max(1.f, MaxHealth);
+    OnRep_Health();
+}

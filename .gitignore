@@ -4,3 +4,11 @@ Intermediate/
 Saved/
 .vs/
 *.sln
+__pycache__/
+*.py[cod]
+Artifacts/
+*.blend1
+*.xcworkspace/
+*.xcodeproj/
+*.mobileprovision
+*.p12

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "map": {
     "id": "northshore",
     "sizeMeters": 4000,
@@ -33,7 +33,8 @@
     "SCAR-L",
     "SMG",
     "shotgun",
-    "sniper"
+    "sniper",
+    "pistol"
   ],
   "vehicles": [
     "offroad",
@@ -47,7 +48,12 @@
     "tree",
     "rock",
     "road",
-    "bridge"
+    "bridge",
+    "beacon",
+    "crane",
+    "pier",
+    "crops",
+    "cargo"
   ],
   "requirements": {
     "mobileLOD": true,
@@ -56,5 +62,16 @@
     "footstepAndGunshotMinimapEvents": true,
     "outfitPersists": true
   },
-  "status": "design manifest only; meshes, textures, rigs, animations and gameplay not yet implemented"
+  "status": "Source geometry and Blender builds verified. UE5 editor generation, networking and device build awaiting verification.",
+  "supplies": [
+    "Medkit",
+    "Ammo",
+    "Energy"
+  ],
+  "sources": {
+    "geometry": "Art/northshore.py",
+    "blender": "Art/island_scene.py",
+    "editor": "Scripts/BuildNorthshore.py",
+    "level": "/Game/Northshore/Maps/NS_Island"
+  }
 }
