@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.6",
+  "Category": "Games",
+  "Description": "Mobile battle royale",
+  "Modules": [
+    {
+      "Name": "BattleRoyale",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
