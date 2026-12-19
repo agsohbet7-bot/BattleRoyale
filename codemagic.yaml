@@ -1,19 +1,22 @@
 workflows:
   unreal-ios:
-    name: Unreal iOS unsigned build readiness
+    name: Unreal 5.6 source access check
     instance_type: mac_mini_m2
-    max_build_duration: 10
+    max_build_duration: 5
     environment:
+      groups:
+        - unreal
       xcode: latest
     scripts:
-      - name: Check Unreal and Xcode availability
+      - name: Verify authorized Unreal source access
         script: |
           set -eu
+          : "${UE_GITHUB_TOKEN:?Missing secure token}"
+          export GIT_TERMINAL_PROMPT=0
+          helper="$(mktemp)"
+          trap 'rm -f "$helper"' EXIT
+          printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) echo x-access-token;; *) printf "%s\\n" "$UE_GITHUB_TOKEN";; esac' > "$helper"
+          chmod 700 "$helper"
+          GIT_ASKPASS="$helper" git -c credential.helper= ls-remote --exit-code https://github.com/EpicGames/UnrealEngine.git refs/heads/5.6
+          df -h .
           xcodebuild -version
-          df -h
-          UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.6}"
-          if [ ! -f "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" ]; then
-            echo "Unreal Engine 5.6 is not installed on this runner."
-            exit 1
-          fi
-          echo "Unreal Engine found at $UE_ROOT"
